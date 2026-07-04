@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Folder, Plus } from 'iconoir-react'
 import { loadState, normalizeState, saveState, seedState, uid } from './lib/storage.js'
+import { supabase } from './lib/supabase.js'
+import Auth from './components/Auth.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import ProjectDetail from './components/ProjectDetail.jsx'
 import AllTasksView from './components/AllTasksView.jsx'
@@ -15,9 +17,56 @@ export default function App() {
   const [active, setActive] = useState({ type: 'project', id: null })
   const [editingProject, setEditingProject] = useState(null)
 
+  // undefined = перевіряємо сесію, null = не залогінені, object = залогінені
+  const [session, setSession] = useState(undefined)
+  const [synced, setSynced] = useState(false)
+
+  // Сесія авторизації
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+      setSession(s)
+      if (!s) setSynced(false)
+    })
+    return () => sub.subscription.unsubscribe()
+  }, [])
+
+  // Завантаження даних із хмари після входу
+  useEffect(() => {
+    if (!session) return
+    let cancelled = false
+    ;(async () => {
+      const { data } = await supabase.from('app_state').select('data').eq('user_id', session.user.id).maybeSingle()
+      if (cancelled) return
+      const cloud = data?.data
+      if (cloud && (cloud.projects?.length || cloud.tasks?.length || cloud.todos?.length)) {
+        setState(normalizeState(cloud))
+      } else {
+        // Хмара порожня — заливаємо поточний локальний стан
+        await supabase.from('app_state').upsert({ user_id: session.user.id, data: state, updated_at: new Date().toISOString() })
+      }
+      setSynced(true)
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session])
+
+  // Збереження: localStorage завжди; хмара — коли залогінені й синхронізовані
   useEffect(() => {
     saveState(state)
   }, [state])
+
+  useEffect(() => {
+    if (!session || !synced) return
+    const id = setTimeout(() => {
+      supabase.from('app_state').upsert({ user_id: session.user.id, data: state, updated_at: new Date().toISOString() })
+    }, 700)
+    return () => clearTimeout(id)
+  }, [state, session, synced])
+
+  async function logout() {
+    await supabase.auth.signOut()
+  }
 
   const { projects, tasks } = state
   const todos = state.todos || []
@@ -126,6 +175,10 @@ export default function App() {
     return { total, done, percent: total ? Math.round((done / total) * 100) : 0 }
   }, [tasks])
 
+  if (session === undefined) return <div className="loading-screen">Завантаження…</div>
+  if (!session) return <Auth />
+  if (!synced) return <div className="loading-screen">Синхронізація з хмарою…</div>
+
   return (
     <div className="app">
       <Sidebar
@@ -139,6 +192,8 @@ export default function App() {
         onNewProject={() => setEditingProject({})}
         onExport={exportData}
         onImport={importData}
+        onLogout={logout}
+        userEmail={session.user.email}
         progress={progress}
       />
 

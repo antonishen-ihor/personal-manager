@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Calendar, StatsReport, Plus, List, Download, Upload, TaskList } from 'iconoir-react'
+import { Calendar, StatsReport, Plus, List, Download, Upload, TaskList, LogOut } from 'iconoir-react'
 import { isDone } from '../lib/status.js'
 
 const OVERVIEW = [
@@ -8,7 +8,7 @@ const OVERVIEW = [
   { id: 'stats', label: 'Статистика', Icon: StatsReport },
 ]
 
-export default function Sidebar({ projects, tasks, active, selectedId, onSelectView, onSelectProject, onSelectAll, onNewProject, onExport, onImport, progress }) {
+export default function Sidebar({ projects, tasks, active, selectedId, onSelectView, onSelectProject, onSelectAll, onNewProject, onExport, onImport, onLogout, userEmail, progress }) {
   const fileRef = useRef(null)
   return (
     <aside className="sidebar">
@@ -95,6 +95,14 @@ export default function Sidebar({ projects, tasks, active, selectedId, onSelectV
             }}
           />
         </div>
+        {userEmail && (
+          <div className="account-row">
+            <span className="account-email" title={userEmail}>{userEmail}</span>
+            <button className="account-logout" onClick={onLogout} title="Вийти">
+              <LogOut width={15} height={15} />
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   )
