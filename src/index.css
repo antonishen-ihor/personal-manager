@@ -146,6 +146,41 @@ button { font-family: inherit; cursor: pointer; }
 }
 .data-link:hover { background: var(--bone); color: var(--primary); border-color: var(--primary); }
 
+.account-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.account-email { flex: 1; min-width: 0; font-size: 12px; color: var(--dove); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-logout {
+  border: none; background: transparent; color: var(--dove);
+  width: 28px; height: 28px; border-radius: var(--radius-sm);
+  display: grid; place-items: center; flex-shrink: 0;
+  transition: background 0.12s, color 0.12s;
+}
+.account-logout:hover { background: var(--cream); color: var(--rust); }
+
+/* Екрани сесії */
+.loading-screen {
+  min-height: 100vh; display: grid; place-items: center;
+  color: var(--dove); font-size: 15px; background: var(--bg);
+}
+.auth-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.auth-card {
+  width: 100%; max-width: 380px;
+  background: var(--surface); border: 1px solid var(--hairline);
+  border-radius: var(--radius); padding: 32px 28px;
+}
+.auth-brand { display: flex; margin-bottom: 20px; }
+.auth-title { font-size: 24px; font-weight: 600; color: var(--abyss); letter-spacing: 0.012em; }
+.auth-sub { font-size: 13.5px; color: var(--dove); margin: 6px 0 22px; }
+.auth-card .form { gap: 16px; }
+.auth-card .btn.primary { width: 100%; margin-top: 4px; }
+.auth-err { font-size: 13px; color: var(--rust); background: var(--cream); padding: 9px 12px; border-radius: var(--radius-sm); }
+.auth-info { font-size: 13px; color: var(--slate); background: var(--sky); padding: 9px 12px; border-radius: var(--radius-sm); }
+.auth-switch {
+  display: block; width: 100%; margin-top: 18px; text-align: center;
+  border: none; background: transparent; color: var(--primary);
+  font: inherit; font-size: 13.5px; cursor: pointer;
+}
+.auth-switch:hover { text-decoration: underline; }
+
 .content { padding: 40px 48px; overflow-y: auto; }
 .view { max-width: 1100px; margin: 0 auto; }
 
