@@ -20,36 +20,49 @@ export default function App() {
   // undefined = перевіряємо сесію, null = не залогінені, object = залогінені
   const [session, setSession] = useState(undefined)
   const [synced, setSynced] = useState(false)
+  const [syncError, setSyncError] = useState(false)
+  const [retryTick, setRetryTick] = useState(0)
 
   // Сесія авторизації
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
       setSession(s)
-      if (!s) setSynced(false)
+      if (!s) { setSynced(false); setSyncError(false) }
     })
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  // Завантаження даних із хмари після входу
+  // Завантаження даних із хмари після входу.
+  // ВАЖЛИВО: ніколи не перезаписуємо хмару, якщо читання не вдалося —
+  // інакше мережевий збій міг би стерти дані.
   useEffect(() => {
     if (!session) return
     let cancelled = false
+    setSyncError(false)
     ;(async () => {
-      const { data } = await supabase.from('app_state').select('data').eq('user_id', session.user.id).maybeSingle()
+      const { data, error } = await supabase
+        .from('app_state').select('data').eq('user_id', session.user.id).maybeSingle()
       if (cancelled) return
+      if (error) { setSyncError(true); return }        // не пишемо в хмару при помилці читання
       const cloud = data?.data
-      if (cloud && (cloud.projects?.length || cloud.tasks?.length || cloud.todos?.length)) {
+      const cloudHas = cloud && (cloud.projects?.length || cloud.tasks?.length || cloud.todos?.length)
+      if (cloudHas) {
         setState(normalizeState(cloud))
       } else {
-        // Хмара порожня — заливаємо поточний локальний стан
-        await supabase.from('app_state').upsert({ user_id: session.user.id, data: state, updated_at: new Date().toISOString() })
+        // Рядка/даних немає — заливаємо локальний стан ЛИШЕ якщо є що зберігати
+        const localHas = state.projects?.length || state.tasks?.length || (state.todos || []).length
+        if (localHas) {
+          const { error: upErr } = await supabase.from('app_state')
+            .upsert({ user_id: session.user.id, data: state, updated_at: new Date().toISOString() })
+          if (upErr) { setSyncError(true); return }
+        }
       }
       setSynced(true)
     })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session])
+  }, [session, retryTick])
 
   // Збереження: localStorage завжди; хмара — коли залогінені й синхронізовані
   useEffect(() => {
@@ -177,6 +190,18 @@ export default function App() {
 
   if (session === undefined) return <div className="loading-screen">Завантаження…</div>
   if (!session) return <Auth />
+  if (syncError) return (
+    <div className="loading-screen">
+      <div className="sync-error">
+        <p>Не вдалося завантажити дані з хмари.</p>
+        <p className="sync-error-sub">Дані в хмарі не змінено. Перевірте інтернет і спробуйте ще раз.</p>
+        <div className="sync-error-actions">
+          <button className="btn primary" onClick={() => setRetryTick((x) => x + 1)}>Спробувати ще раз</button>
+          <button className="btn ghost" onClick={logout}>Вийти</button>
+        </div>
+      </div>
+    </div>
+  )
   if (!synced) return <div className="loading-screen">Синхронізація з хмарою…</div>
 
   return (
