@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Folder, Plus } from 'iconoir-react'
 import { loadState, normalizeState, saveState, seedState, uid } from './lib/storage.js'
 import { supabase } from './lib/supabase.js'
 import Auth from './components/Auth.jsx'
+import History from './components/History.jsx'
 import Sidebar from './components/Sidebar.jsx'
 import ProjectDetail from './components/ProjectDetail.jsx'
 import AllTasksView from './components/AllTasksView.jsx'
@@ -22,6 +23,8 @@ export default function App() {
   const [synced, setSynced] = useState(false)
   const [syncError, setSyncError] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
+  const [history, setHistory] = useState(null) // null=закрито, []=завантаж., [...]=список
+  const lastSnapRef = useRef(0)
 
   // Сесія авторизації
   useEffect(() => {
@@ -47,8 +50,10 @@ export default function App() {
       if (error) { setSyncError(true); return }        // не пишемо в хмару при помилці читання
       const cloud = data?.data
       const cloudHas = cloud && (cloud.projects?.length || cloud.tasks?.length || cloud.todos?.length)
+      let resolved = state
       if (cloudHas) {
-        setState(normalizeState(cloud))
+        resolved = normalizeState(cloud)
+        setState(resolved)
       } else {
         // Рядка/даних немає — заливаємо локальний стан ЛИШЕ якщо є що зберігати
         const localHas = state.projects?.length || state.tasks?.length || (state.todos || []).length
@@ -59,6 +64,7 @@ export default function App() {
         }
       }
       setSynced(true)
+      createSnapshot(resolved) // точка відновлення «як відкрили»
     })()
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,14 +77,51 @@ export default function App() {
 
   useEffect(() => {
     if (!session || !synced) return
-    const id = setTimeout(() => {
-      supabase.from('app_state').upsert({ user_id: session.user.id, data: state, updated_at: new Date().toISOString() })
+    const id = setTimeout(async () => {
+      await supabase.from('app_state').upsert({ user_id: session.user.id, data: state, updated_at: new Date().toISOString() })
+      // окремий знімок не частіше ніж раз на 5 хв
+      if (Date.now() - lastSnapRef.current > 5 * 60 * 1000) createSnapshot(state)
     }, 700)
     return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, session, synced])
 
   async function logout() {
     await supabase.auth.signOut()
+  }
+
+  // --- Знімки (історія версій) ---
+  async function createSnapshot(data) {
+    if (!session) return
+    const has = data.projects?.length || data.tasks?.length || (data.todos || []).length
+    if (!has) return
+    try {
+      await supabase.from('app_snapshots').insert({ user_id: session.user.id, data })
+      lastSnapRef.current = Date.now()
+      // лишаємо останні 40 знімків
+      const { data: old } = await supabase.from('app_snapshots')
+        .select('id').eq('user_id', session.user.id)
+        .order('created_at', { ascending: false }).range(40, 200)
+      if (old && old.length) {
+        await supabase.from('app_snapshots').delete().in('id', old.map((r) => r.id))
+      }
+    } catch { /* таблиці ще нема або офлайн — ігноруємо */ }
+  }
+
+  async function openHistory() {
+    setHistory([])
+    const { data } = await supabase.from('app_snapshots')
+      .select('id, data, created_at').eq('user_id', session.user.id)
+      .order('created_at', { ascending: false }).limit(40)
+    setHistory(data || [])
+  }
+
+  function restoreSnapshot(snap) {
+    if (!confirm('Відновити цю версію? Поточні дані заміняться (їх теж збережено у знімку).')) return
+    createSnapshot(state) // зберігаємо поточне перед відкотом
+    setState(normalizeState(snap.data))
+    setActive({ type: 'project', id: null })
+    setHistory(null)
   }
 
   const { projects, tasks } = state
@@ -217,6 +260,7 @@ export default function App() {
         onNewProject={() => setEditingProject({})}
         onExport={exportData}
         onImport={importData}
+        onHistory={openHistory}
         onLogout={logout}
         userEmail={session.user.email}
         progress={progress}
@@ -269,6 +313,15 @@ export default function App() {
           project={editingProject}
           onSave={saveProject}
           onClose={() => setEditingProject(null)}
+        />
+      )}
+
+      {history !== null && (
+        <History
+          snapshots={history}
+          onRestore={restoreSnapshot}
+          onSnapshotNow={async () => { await createSnapshot(state); openHistory() }}
+          onClose={() => setHistory(null)}
         />
       )}
     </div>
